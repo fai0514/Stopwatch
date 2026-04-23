@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0a0a0a">
+<title>Overlay Stopwatch</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;500;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --neon: #00ffe0;
+    --neon2: #ff2d6b;
+    --bg: rgba(8, 10, 14, 0.88);
+    --border: rgba(0,255,224,0.25);
+    --text: #e8f4f0;
+    --dim: rgba(232,244,240,0.4);
+    --scale: 1;
+  }
+
+  body {
+    background: #111;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Share Tech Mono', monospace;
+    overflow: hidden;
+  }
+
+  /* ── DEMO PHONE FRAME ── */
+  .phone-demo {
+    width: 360px;
+    height: 720px;
+    background: #1a1a2e;
+    border-radius: 40px;
+    border: 2px solid #333;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.8), inset 0 0 0 1px #444;
+  }
+  .phone-screen {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(135deg, #0d1b2a 0%, #1a1a2e 50%, #0d1b2a 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+    position: relative;
+  }
+  .bg-app-label {
+    font-family: 'Barlow Condensed', sans-serif;
+    color: rgba(255,255,255,0.12);
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    position: absolute;
+    top: 60px;
+  }
+  .bg-app-icon {
+    width: 60px; height: 60px;
+    border-radius: 14px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.08);
+    position: absolute;
+    top: 80px;
+  }
+  .bg-content-lines {
+    position: absolute;
+    top: 160px;
+    left: 20px; right: 20px;
+  }
+  .bg-line {
+    height: 8px;
+    background: rgba(255,255,255,0.06);
+    border-radius: 4px;
+    margin-bottom: 10px;
+  }
+  .bg-line:nth-child(2) { width: 80%; }
+  .bg-line:nth-child(3) { width: 60%; }
+  .bg-line:nth-child(4) { width: 90%; }
+  .bg-line:nth-child(5) { width: 70%; }
+
+  /* ── OVERLAY WIDGET ── */
+  #overlay {
+    position: absolute;
+    top: 80px;
+    right: 12px;
+    z-index: 100;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .widget-shell {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow:
+      0 0 0 1px rgba(0,255,224,0.08),
+      0 8px 32px rgba(0,0,0,0.6),
+      inset 0 1px 0 rgba(255,255,255,0.07);
+    overflow: hidden;
+    min-width: 110px;
+    max-width: 280px;
+    transform: scale(var(--scale));
+    transform-origin: top right;
+    transition: box-shadow 0.2s;
+  }
+  .widget-shell.dragging {
+    box-shadow:
+      0 0 0 1px rgba(0,255,224,0.3),
+      0 16px 48px rgba(0,0,0,0.8),
+      inset 0 1px 0 rgba(255,255,255,0.1);
+  }
+
+  /* drag handle */
+  .drag-bar {
+    height: 18px;
+    background: rgba(0,255,224,0.04);
+    border-bottom: 1px solid rgba(0,255,224,0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    cursor: grab;
+  }
+  .drag-bar:active { cursor: grabbing; }
+  .drag-dots {
+    display: flex; gap: 3px;
+  }
+  .drag-dots span {
+    width: 3px; height: 3px;
+    border-radius: 50%;
+    background: rgba(0,255,224,0.3);
+  }
+  .collapse-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--dim); font-size: 9px; padding: 0;
+    line-height: 1;
+  }
+
+  /* main body */
+  .widget-body {
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .widget-body.collapsed { display: none; }
+
+  /* time display */
+  .time-display {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 28px;
+    color: var(--neon);
+    text-align: center;
+    letter-spacing: 1px;
+    text-shadow: 0 0 12px rgba(0,255,224,0.5), 0 0 30px rgba(0,255,224,0.2);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .time-ms {
+    font-size: 14px;
+    color: rgba(0,255,224,0.55);
+  }
+
+  /* buttons */
+  .btn-row {
+    display: flex;
+    gap: 5px;
+    justify-content: center;
+  }
+  .sw-btn {
+    flex: 1;
+    border: none;
+    border-radius: 8px;
+    padding: 6px 4px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.12s;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .sw-btn:active { transform: scale(0.93); }
+
+  .btn-start {
+    background: rgba(0,255,224,0.12);
+    border: 1px solid rgba(0,255,224,0.35);
+    color: var(--neon);
+  }
+  .btn-start.running {
+    background: rgba(255,45,107,0.12);
+    border-color: rgba(255,45,107,0.35);
+    color: var(--neon2);
+  }
+  .btn-reset {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--dim);
+  }
+  .btn-lap {
+    background: rgba(255,200,0,0.08);
+    border: 1px solid rgba(255,200,0,0.25);
+    color: rgba(255,220,80,0.8);
+  }
+
+  /* size slider */
+  .size-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .size-label {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 9px;
+    color: var(--dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .size-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    flex: 1;
+    height: 2px;
+    background: rgba(0,255,224,0.15);
+    border-radius: 2px;
+    outline: none;
+  }
+  .size-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--neon);
+    box-shadow: 0 0 6px rgba(0,255,224,0.6);
+    cursor: pointer;
+  }
+
+  /* lap list */
+  .lap-list {
+    max-height: 80px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0,255,224,0.2) transparent;
+  }
+  .lap-list::-webkit-scrollbar { width: 2px; }
+  .lap-list::-webkit-scrollbar-thumb { background: rgba(0,255,224,0.2); }
+  .lap-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 2px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    font-size: 10px;
+    color: var(--dim);
+  }
+  .lap-item:last-child { border-bottom: none; }
+  .lap-num { color: rgba(0,255,224,0.4); font-size: 9px; }
+  .lap-time { font-family: 'Share Tech Mono', monospace; }
+  .lap-split { color: rgba(255,200,0,0.5); font-size: 9px; }
+
+  /* collapsed mini view */
+  .mini-time {
+    padding: 4px 12px 6px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 16px;
+    color: var(--neon);
+    text-align: center;
+    text-shadow: 0 0 8px rgba(0,255,224,0.4);
+  }
+
+  /* resize corner */
+  .resize-corner {
+    position: absolute;
+    bottom: 0; left: 0;
+    width: 14px; height: 14px;
+    cursor: nwse-resize;
+    display: flex; align-items: flex-end; justify-content: flex-start;
+    padding: 2px;
+  }
+  .resize-corner svg { opacity: 0.2; }
+
+  /* demo label */
+  .demo-badge {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 20px;
+    padding: 4px 14px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: rgba(255,255,255,0.3);
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  /* ── FULL SCREEN MODE ── */
+  body.fullscreen-mode { background: #0a0a0f; }
+  body.fullscreen-mode .phone-demo {
+    width: 100vw; height: 100vh;
+    border-radius: 0; border: none;
+    box-shadow: none;
+  }
+  body.fullscreen-mode .demo-badge { display: none; }
+
+  /* instructions */
+  .instructions {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 11px;
+    color: rgba(255,255,255,0.25);
+    letter-spacing: 1px;
+    line-height: 1.8;
+  }
+  body.fullscreen-mode .instructions { display: none; }
+</style>
+</head>
+<body>
+
+<div class="phone-demo" id="phoneDemo">
+  <div class="phone-screen">
+    <div class="bg-app-label">Background App</div>
+    <div class="bg-app-icon"></div>
+    <div class="bg-content-lines">
+      <div class="bg-line"></div>
+      <div class="bg-line"></div>
+      <div class="bg-line"></div>
+      <div class="bg-line"></div>
+      <div class="bg-line"></div>
+    </div>
+
+    <!-- OVERLAY WIDGET -->
+    <div id="overlay">
+      <div class="widget-shell" id="shell">
+        <div class="drag-bar" id="dragBar">
+          <div class="drag-dots">
+            <span></span><span></span><span></span>
+            <span></span><span></span><span></span>
+          </div>
+          <button class="collapse-btn" id="collapseBtn" title="折りたたみ">▲</button>
+        </div>
+        <div id="miniTimeView" class="mini-time" style="display:none">00:00.0</div>
+        <div class="widget-body" id="widgetBody">
+          <div class="time-display">
+            <span id="timeMain">00:00</span><span class="time-ms" id="timeMs">.000</span>
+          </div>
+          <div class="btn-row">
+            <button class="sw-btn btn-start" id="btnStart">START</button>
+            <button class="sw-btn btn-reset" id="btnReset">RESET</button>
+          </div>
+          <div class="btn-row">
+            <button class="sw-btn btn-lap" id="btnLap">LAP</button>
+          </div>
+          <div class="size-row">
+            <span class="size-label">SIZE</span>
+            <input type="range" class="size-slider" id="sizeSlider" min="0.6" max="1.6" step="0.05" value="1">
+          </div>
+          <div class="lap-list" id="lapList"></div>
+        </div>
+        <div class="resize-corner" id="resizeCorner">
+          <svg width="10" height="10" viewBox="0 0 10 10">
+            <line x1="2" y1="10" x2="10" y2="2" stroke="white" stroke-width="1.5"/>
+            <line x1="6" y1="10" x2="10" y2="6" stroke="white" stroke-width="1.5"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="demo-badge">他アプリ上に表示中 — ドラッグで移動</div>
+  </div>
+</div>
+
+<div class="instructions">
+  ドラッグ: ウィジェット移動 ｜ ▲ボタン: 折りたたみ ｜ SIZEスライダー: 拡大縮小<br>
+  <span style="color:rgba(0,255,224,0.3)">Fキー: フルスクリーン表示に切り替え</span>
+</div>
+
+<script>
+// ── STOPWATCH ENGINE ──
+let startTime = 0, elapsed = 0, running = false;
+let rafId = null;
+let laps = [];
+let lastLapElapsed = 0;
+let collapsed = false;
+
+const timeMain = document.getElementById('timeMain');
+const timeMs   = document.getElementById('timeMs');
+const miniTime = document.getElementById('miniTimeView');
+const btnStart = document.getElementById('btnStart');
+const lapList  = document.getElementById('lapList');
+
+function pad(n, len=2) { return String(Math.floor(n)).padStart(len,'0'); }
+
+function formatTime(ms) {
+  const h   = Math.floor(ms / 3600000);
+  const m   = Math.floor((ms % 3600000) / 60000);
+  const s   = Math.floor((ms % 60000) / 1000);
+  const cs  = Math.floor((ms % 1000));
+  const main = h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  return { main, ms: `.${pad(cs,3)}` };
+}
+
+function tick() {
+  elapsed = Date.now() - startTime;
+  const { main, ms } = formatTime(elapsed);
+  timeMain.textContent = main;
+  timeMs.textContent   = ms;
+  miniTime.textContent = main + ms;
+  rafId = requestAnimationFrame(tick);
+}
+
+btnStart.addEventListener('click', () => {
+  if (!running) {
+    startTime = Date.now() - elapsed;
+    running = true;
+    btnStart.textContent = 'STOP';
+    btnStart.classList.add('running');
+    tick();
+  } else {
+    cancelAnimationFrame(rafId);
+    running = false;
+    btnStart.textContent = 'START';
+    btnStart.classList.remove('running');
+  }
+});
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  cancelAnimationFrame(rafId);
+  running = false;
+  elapsed = 0; lastLapElapsed = 0;
+  laps = [];
+  timeMain.textContent = '00:00';
+  timeMs.textContent   = '.000';
+  miniTime.textContent = '00:00.000';
+  btnStart.textContent = 'START';
+  btnStart.classList.remove('running');
+  lapList.innerHTML = '';
+});
+
+document.getElementById('btnLap').addEventListener('click', () => {
+  if (!running && elapsed === 0) return;
+  const lapElapsed = elapsed - lastLapElapsed;
+  lastLapElapsed = elapsed;
+  const num = laps.length + 1;
+  laps.unshift({ num, total: elapsed, split: lapElapsed });
+  const { main: tm, ms: tms } = formatTime(elapsed);
+  const { main: sm, ms: sms } = formatTime(lapElapsed);
+  const item = document.createElement('div');
+  item.className = 'lap-item';
+  item.innerHTML = `
+    <span class="lap-num">L${String(num).padStart(2,'0')}</span>
+    <span class="lap-time">${tm}${tms}</span>
+    <span class="lap-split">+${sm}${sms}</span>`;
+  lapList.prepend(item);
+});
+
+// ── COLLAPSE ──
+document.getElementById('collapseBtn').addEventListener('click', () => {
+  collapsed = !collapsed;
+  document.getElementById('widgetBody').classList.toggle('collapsed', collapsed);
+  miniTime.style.display = collapsed ? 'block' : 'none';
+  document.getElementById('collapseBtn').textContent = collapsed ? '▼' : '▲';
+});
+
+// ── SIZE SLIDER ──
+document.getElementById('sizeSlider').addEventListener('input', (e) => {
+  document.getElementById('shell').style.setProperty('--scale', e.target.value);
+  document.getElementById('shell').style.transform = `scale(${e.target.value})`;
+});
+
+// ── DRAG ──
+const overlay = document.getElementById('overlay');
+const dragBar = document.getElementById('dragBar');
+let dragActive = false, dragOffX = 0, dragOffY = 0;
+
+function getParentRect() {
+  return document.getElementById('phoneDemo').querySelector('.phone-screen').getBoundingClientRect();
+}
+
+function startDrag(clientX, clientY) {
+  dragActive = true;
+  const rect = overlay.getBoundingClientRect();
+  dragOffX = clientX - rect.left;
+  dragOffY = clientY - rect.top;
+  document.getElementById('shell').classList.add('dragging');
+}
+
+function moveDrag(clientX, clientY) {
+  if (!dragActive) return;
+  const parent = getParentRect();
+  let x = clientX - parent.left - dragOffX;
+  let y = clientY - parent.top  - dragOffY;
+  const maxX = parent.width  - overlay.offsetWidth;
+  const maxY = parent.height - overlay.offsetHeight;
+  x = Math.max(0, Math.min(x, maxX));
+  y = Math.max(0, Math.min(y, maxY));
+  overlay.style.left  = x + 'px';
+  overlay.style.top   = y + 'px';
+  overlay.style.right = 'auto';
+}
+
+function endDrag() {
+  dragActive = false;
+  document.getElementById('shell').classList.remove('dragging');
+}
+
+dragBar.addEventListener('mousedown',  e => { e.preventDefault(); startDrag(e.clientX, e.clientY); });
+document.addEventListener('mousemove', e => moveDrag(e.clientX, e.clientY));
+document.addEventListener('mouseup',   endDrag);
+
+dragBar.addEventListener('touchstart',  e => { const t = e.touches[0]; startDrag(t.clientX, t.clientY); }, { passive: true });
+document.addEventListener('touchmove',  e => { const t = e.touches[0]; moveDrag(t.clientX, t.clientY); }, { passive: true });
+document.addEventListener('touchend',   endDrag);
+
+// ── FULLSCREEN KEY ──
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') document.body.classList.toggle('fullscreen-mode');
+});
+</script>
+</body>
+</html>

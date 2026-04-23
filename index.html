@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a0a0f">
+<link rel="manifest" href="./manifest.json">
+<title>Overlay Stopwatch</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Barlow+Condensed:wght@300;500;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --neon: #00ffe0;
+    --neon2: #ff2d6b;
+    --bg: rgba(8, 10, 14, 0.92);
+    --border: rgba(0,255,224,0.25);
+    --dim: rgba(232,244,240,0.45);
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #0a0a0f;
+    overflow: hidden;
+    font-family: 'Share Tech Mono', monospace;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* ─── WIDGET ─── */
+  #overlay {
+    position: fixed;
+    top: 60px;
+    right: 14px;
+    z-index: 9999;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .widget-shell {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    box-shadow:
+      0 0 0 1px rgba(0,255,224,0.07),
+      0 10px 40px rgba(0,0,0,0.7),
+      inset 0 1px 0 rgba(255,255,255,0.06);
+    overflow: hidden;
+    width: 180px;
+    transition: box-shadow 0.15s;
+  }
+  .widget-shell.dragging {
+    box-shadow:
+      0 0 0 1px rgba(0,255,224,0.35),
+      0 20px 60px rgba(0,0,0,0.85),
+      inset 0 1px 0 rgba(255,255,255,0.1);
+  }
+
+  /* drag bar */
+  .drag-bar {
+    height: 22px;
+    background: rgba(0,255,224,0.03);
+    border-bottom: 1px solid rgba(0,255,224,0.07);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    cursor: grab;
+  }
+  .drag-bar:active { cursor: grabbing; }
+  .drag-dots { display: flex; gap: 4px; }
+  .drag-dots span {
+    width: 4px; height: 4px;
+    border-radius: 50%;
+    background: rgba(0,255,224,0.28);
+  }
+  .collapse-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--dim); font-size: 10px; padding: 2px;
+    line-height: 1;
+  }
+
+  /* mini view */
+  .mini-time {
+    display: none;
+    padding: 6px 14px 8px;
+    font-size: 20px;
+    color: var(--neon);
+    text-align: center;
+    text-shadow: 0 0 10px rgba(0,255,224,0.45);
+  }
+
+  /* body */
+  .widget-body {
+    padding: 10px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .widget-body.collapsed { display: none; }
+
+  /* time */
+  .time-display {
+    font-size: 32px;
+    color: var(--neon);
+    text-align: center;
+    letter-spacing: 1px;
+    text-shadow: 0 0 14px rgba(0,255,224,0.55), 0 0 34px rgba(0,255,224,0.18);
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .time-ms { font-size: 15px; color: rgba(0,255,224,0.5); }
+
+  /* buttons */
+  .btn-row { display: flex; gap: 6px; }
+  .sw-btn {
+    flex: 1;
+    border: none;
+    border-radius: 10px;
+    padding: 9px 4px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: transform 0.1s, background 0.15s;
+    outline: none;
+  }
+  .sw-btn:active { transform: scale(0.91); }
+
+  .btn-start {
+    background: rgba(0,255,224,0.1);
+    border: 1px solid rgba(0,255,224,0.32);
+    color: var(--neon);
+  }
+  .btn-start.running {
+    background: rgba(255,45,107,0.1);
+    border-color: rgba(255,45,107,0.32);
+    color: var(--neon2);
+  }
+  .btn-reset {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: var(--dim);
+  }
+  .btn-lap {
+    background: rgba(255,200,0,0.07);
+    border: 1px solid rgba(255,200,0,0.22);
+    color: rgba(255,220,80,0.85);
+  }
+
+  /* size */
+  .size-row { display: flex; align-items: center; gap: 8px; }
+  .size-label {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 10px; color: var(--dim);
+    letter-spacing: 1px; text-transform: uppercase; white-space: nowrap;
+  }
+  .size-slider {
+    -webkit-appearance: none; appearance: none;
+    flex: 1; height: 3px;
+    background: rgba(0,255,224,0.15); border-radius: 2px; outline: none;
+  }
+  .size-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--neon);
+    box-shadow: 0 0 8px rgba(0,255,224,0.6);
+    cursor: pointer;
+  }
+
+  /* laps */
+  .lap-list {
+    max-height: 90px; overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(0,255,224,0.2) transparent;
+  }
+  .lap-list::-webkit-scrollbar { width: 2px; }
+  .lap-list::-webkit-scrollbar-thumb { background: rgba(0,255,224,0.2); }
+  .lap-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 3px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    font-size: 11px; color: var(--dim);
+  }
+  .lap-item:last-child { border-bottom: none; }
+  .lap-num  { color: rgba(0,255,224,0.38); font-size: 10px; }
+  .lap-time { font-family: 'Share Tech Mono', monospace; }
+  .lap-split { color: rgba(255,200,0,0.5); font-size: 10px; }
+
+  /* install hint */
+  #installHint {
+    position: fixed;
+    bottom: 24px; left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,255,224,0.08);
+    border: 1px solid rgba(0,255,224,0.2);
+    border-radius: 24px;
+    padding: 8px 20px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 12px; letter-spacing: 1.5px;
+    color: rgba(0,255,224,0.6);
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: fadeHint 4s ease forwards;
+    animation-delay: 1s;
+    opacity: 0;
+  }
+  @keyframes fadeHint {
+    0%   { opacity: 0; transform: translateX(-50%) translateY(6px); }
+    15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
+    75%  { opacity: 1; }
+    100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<div id="overlay">
+  <div class="widget-shell" id="shell">
+    <div class="drag-bar" id="dragBar">
+      <div class="drag-dots">
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+      </div>
+      <button class="collapse-btn" id="collapseBtn">▲</button>
+    </div>
+    <div class="mini-time" id="miniTime">00:00.000</div>
+    <div class="widget-body" id="widgetBody">
+      <div class="time-display">
+        <span id="timeMain">00:00</span><span class="time-ms" id="timeMs">.000</span>
+      </div>
+      <div class="btn-row">
+        <button class="sw-btn btn-start" id="btnStart">START</button>
+        <button class="sw-btn btn-reset" id="btnReset">RESET</button>
+      </div>
+      <div class="btn-row">
+        <button class="sw-btn btn-lap" id="btnLap">LAP</button>
+      </div>
+      <div class="size-row">
+        <span class="size-label">SIZE</span>
+        <input type="range" class="size-slider" id="sizeSlider" min="0.7" max="2.0" step="0.05" value="1">
+      </div>
+      <div class="lap-list" id="lapList"></div>
+    </div>
+  </div>
+</div>
+
+<div id="installHint">⬆ ブラウザメニュー → ホーム画面に追加 でインストール</div>
+
+<script>
+// ── SERVICE WORKER ──
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
+// ── STOPWATCH ──
+let startTime = 0, elapsed = 0, running = false, rafId = null;
+let laps = [], lastLapElapsed = 0, collapsed = false;
+
+const elMain   = document.getElementById('timeMain');
+const elMs     = document.getElementById('timeMs');
+const elMini   = document.getElementById('miniTime');
+const btnStart = document.getElementById('btnStart');
+const lapList  = document.getElementById('lapList');
+
+function pad(n, len = 2) { return String(Math.floor(n)).padStart(len, '0'); }
+
+function fmt(ms) {
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const c = Math.floor(ms % 1000);
+  return {
+    main: h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`,
+    ms: `.${pad(c, 3)}`
+  };
+}
+
+function tick() {
+  elapsed = Date.now() - startTime;
+  const { main, ms } = fmt(elapsed);
+  elMain.textContent = main;
+  elMs.textContent   = ms;
+  elMini.textContent = main + ms;
+  rafId = requestAnimationFrame(tick);
+}
+
+btnStart.addEventListener('click', () => {
+  if (!running) {
+    startTime = Date.now() - elapsed;
+    running = true;
+    btnStart.textContent = 'STOP';
+    btnStart.classList.add('running');
+    tick();
+  } else {
+    cancelAnimationFrame(rafId);
+    running = false;
+    btnStart.textContent = 'START';
+    btnStart.classList.remove('running');
+  }
+});
+
+document.getElementById('btnReset').addEventListener('click', () => {
+  cancelAnimationFrame(rafId);
+  running = false; elapsed = 0; lastLapElapsed = 0; laps = [];
+  elMain.textContent = '00:00'; elMs.textContent = '.000';
+  elMini.textContent = '00:00.000';
+  btnStart.textContent = 'START'; btnStart.classList.remove('running');
+  lapList.innerHTML = '';
+});
+
+document.getElementById('btnLap').addEventListener('click', () => {
+  if (!running && elapsed === 0) return;
+  const split = elapsed - lastLapElapsed;
+  lastLapElapsed = elapsed;
+  const num = laps.length + 1;
+  laps.push({ num, total: elapsed, split });
+  const { main: tm, ms: tms } = fmt(elapsed);
+  const { main: sm, ms: sms } = fmt(split);
+  const item = document.createElement('div');
+  item.className = 'lap-item';
+  item.innerHTML = `
+    <span class="lap-num">L${pad(num)}</span>
+    <span class="lap-time">${tm}${tms}</span>
+    <span class="lap-split">+${sm}${sms}</span>`;
+  lapList.prepend(item);
+});
+
+// ── COLLAPSE ──
+document.getElementById('collapseBtn').addEventListener('click', () => {
+  collapsed = !collapsed;
+  document.getElementById('widgetBody').classList.toggle('collapsed', collapsed);
+  elMini.style.display = collapsed ? 'block' : 'none';
+  document.getElementById('collapseBtn').textContent = collapsed ? '▼' : '▲';
+});
+
+// ── SIZE ──
+document.getElementById('sizeSlider').addEventListener('input', e => {
+  document.getElementById('shell').style.transform = `scale(${e.target.value})`;
+  document.getElementById('shell').style.transformOrigin = 'top right';
+});
+
+// ── DRAG ──
+const overlay = document.getElementById('overlay');
+const dragBar = document.getElementById('dragBar');
+let drag = false, ox = 0, oy = 0;
+
+function onDown(cx, cy) {
+  drag = true;
+  const r = overlay.getBoundingClientRect();
+  ox = cx - r.left; oy = cy - r.top;
+  document.getElementById('shell').classList.add('dragging');
+}
+function onMove(cx, cy) {
+  if (!drag) return;
+  let x = cx - ox, y = cy - oy;
+  const W = window.innerWidth, H = window.innerHeight;
+  const ow = overlay.offsetWidth, oh = overlay.offsetHeight;
+  x = Math.max(0, Math.min(x, W - ow));
+  y = Math.max(0, Math.min(y, H - oh));
+  overlay.style.left = x + 'px';
+  overlay.style.top  = y + 'px';
+  overlay.style.right = 'auto';
+}
+function onUp() { drag = false; document.getElementById('shell').classList.remove('dragging'); }
+
+dragBar.addEventListener('mousedown',  e => { e.preventDefault(); onDown(e.clientX, e.clientY); });
+window.addEventListener('mousemove',   e => onMove(e.clientX, e.clientY));
+window.addEventListener('mouseup',     onUp);
+dragBar.addEventListener('touchstart', e => { const t = e.touches[0]; onDown(t.clientX, t.clientY); }, { passive: true });
+window.addEventListener('touchmove',   e => { const t = e.touches[0]; onMove(t.clientX, t.clientY); }, { passive: true });
+window.addEventListener('touchend',    onUp);
+</script>
+</body>
+</html>
